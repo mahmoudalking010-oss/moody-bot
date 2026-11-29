@@ -1,0 +1,288 @@
+
+// 👑 MOODY - BOT - الملف الكامل النهائي - مودي 01287510085
+// ربط بالكود | صورة أنمي في الأوامر | أوامر المطور في أي جروب للمطور فقط ومبتظهرش في الجروبات
+// زرف - طرد الكل - انهاء الجروب للمطور فقط | قسم الإدارة رفع وتنزيل
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason } = require('@whiskeysockets/baileys');
+const pino = require('pino');
+const fs = require('fs');
+const fetch = require('node-fetch');
+const DEV_NUMBER = '201287510085@s.whatsapp.net';
+const DEV_PHONE = '201287510085';
+const DEV_GROUP_LINK = 'https://chat.whatsapp.com/FNjhrKGappV0BKT77M3UXQ?s=cl&p=a&iam=2';
+let USERS = {};
+try{ USERS = JSON.parse(fs.readFileSync('./users.json')); }catch{ USERS = {}; }
+function saveUsers(){ try{ fs.writeFileSync('./users.json', JSON.stringify(USERS)); }catch{} }
+function getUser(id){ if(!USERS[id]) USERS[id] = { money: 500, bank: 0, xp: 0, level: 1, marriedTo: null, muted: false, lastSteal: 0, lastSalary: 0, loan: 0, lastBankInterest: Date.now() }; return USERS[id]; }
+let DEVS = [DEV_NUMBER];
+try{ DEVS = JSON.parse(fs.readFileSync('./devs.json')); if(!DEVS.includes(DEV_NUMBER)) DEVS.unshift(DEV_NUMBER); }catch{ DEVS = [DEV_NUMBER]; }
+function saveDevs(){ try{ fs.writeFileSync('./devs.json', JSON.stringify(DEVS)); }catch{} }
+function isDev(n){ return DEVS.includes(n); }
+let SETTINGS = { mode: 'عام', blockPrivate: false, botOff: false, antiBad: true, blockCalls: false, antiBots: false };
+let COOLDOWN = {}; let SPAM_COUNT = {}; let WARN_COUNT = {}; let lastActive = {};
+let BLOCKED = [];
+try{ BLOCKED = JSON.parse(fs.readFileSync('./blocked.json')); }catch{ BLOCKED = []; }
+function saveBlocked(){ try{ fs.writeFileSync('./blocked.json', JSON.stringify(BLOCKED)); }catch{} }
+const BAD_WORDS = ['كسمك','كس امك','يا ابن الكلب','يا كلب','يا حمار','يا غبي','يا خول','يا عرص','يا شرموط','يا زبالة','يا وسخ','يابن الحرام','يا منيك','يا متناك','fuck','bitch','shit'];
+function checkSpam(n){ const now = Date.now(); if(COOLDOWN[n] && now - COOLDOWN[n] < 3000) return 'cooldown'; COOLDOWN[n] = now; if(!SPAM_COUNT[n]) SPAM_COUNT[n] = []; SPAM_COUNT[n].push(now); SPAM_COUNT[n] = SPAM_COUNT[n].filter(t => now - t < 10000); if(SPAM_COUNT[n].length >= 5) return 'spam'; return 'ok'; }
+async function isAdmin(sock, gid, uid){ try{ const meta = await sock.groupMetadata(gid); const p = meta.participants.find(x => x.id === uid); return !!(p && (p.admin === 'admin' || p.admin === 'superadmin')); }catch{ return false; } }
+async function isAdminOrDev(sock, gid, uid){ if(isDev(uid)) return true; return await isAdmin(sock, gid, uid); }
+function getMentions(m){ return m.message.extendedTextMessage?.contextInfo?.mentionedJid || []; }
+function pickTwo(members){ if(members.length < 2) return [members[0], members[0]]; let a = members[Math.floor(Math.random()*members.length)]; let b = members[Math.floor(Math.random()*members.length)]; let t=0; while(a===b && t<10){ b=members[Math.floor(Math.random()*members.length)]; t++; } return [a,b]; }
+function cleanNum(t){ let n=(t||'').replace(/[^0-9]/g,''); if(n.startsWith('0')) n='20'+n.slice(1); return n; }
+const AYAT = ['﴿إِنَّ مَعَ الْعُسْرِ يُسْرًا﴾ - الشرح 5','﴿وَقُل رَّبِّ زِدْنِي عِلْمًا﴾ - طه 114','﴿أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ﴾ - الرعد 28','﴿وَمَن يَتَّقِ اللَّهَ يَجْعَل لَّهُ مَخْرَجًا﴾ - الطلاق 2','﴿رَبِّ اشْرَحْ لِي صَدْرِي﴾ - طه 25'];
+const AD3YA = ['اللهم ارزقنا راحة البال وصلاح الحال 🤲','اللهم اجعلنا من المتقين وارزقنا الجنة ❤️','اللهم اغفر لنا ذنوبنا وارحمنا برحمتك 🤲','اللهم ارزقنا النجاح والتوفيق في كل حاجة 👑'];
+const HIKAM = ['اللي يتعب النهاردة هيرتاح بكرة 🔥','متقارنش نفسك بحد، قارن نفسك بنفسك امبارح 👑','النجاح مش صدفة، النجاح تعب وشغل'];
+const SARAHAA = ['ايه اكتر حاجة بتخاف منها؟ 😅','لو تقدر تغير حاجة في حياتك هتغير ايه؟','مين اكتر واحد بتحبه في الجروب ده؟ ❤️','ايه اكتر موقف محرج حصلك؟ 😂','لو معاك مليون جنيه هتعمل بيهم ايه؟ 💰','ايه اكتر سر مخبيه ومحدش يعرفه؟ 👀'];
+const TAHADI = ['ابعت ريكورد وانت بتغني 😂🎤','غير اسمك لـ "انا حبيب مودي" لمدة ساعة 😂','ابعت اخر صورة في موبايلك 😅','اكتب في الستوري "MOODY - BOT هو احسن بوت" 👑','اتصل بأي حد وقوله بحبك 😂❤️'];
+const NUKAT = ['مرة واحد محشش قال لصاحبه انا حلمت اني بقيت غني، صاحبه قاله طب وايه اللي صحاك؟ 😂','واحد غبي راح يصلي في الجامع، الامام قاله اقم الصلاة، قاله لا انا هصلي وانا واقف 😂','مرة واحد بخيل مات، كتب في وصيته: اللي هيعيط عليا هورثه 😂','مرة واحد راح للدكتور قاله يا دكتور كل ما اشرب شاي بحس بوجع في عيني، قاله شيل المعلقة 😂'];
+const QESAS = ['كان فيه ولد صغير بيحلم يبقى دكتور، فضل يذاكر ليل نهار لحد ما بقى احسن دكتور في بلده ❤️\nالعبرة: اللي بيحلم ويشتغل بيوصل 👑','كان فيه تاجر امين، في يوم لقى فلوس كتير في الشارع، دور على صاحبها ورجعها، ربنا باركله وبقى اغنى واحد 💰\nالعبرة: الامانة بتجيب الرزق'];
+const HAQAQ = ['هل تعلم ان قلب الحوت الأزرق قد وزن سيارة؟ 🐋','هل تعلم ان النمل مش بينام خالص؟ 🐜','هل تعلم ان العسل مش بيبوظ ابدا؟ 🍯','هل تعلم ان القمر بيبعد عن الأرض كل سنة 3 سم؟ 🌙'];
+const AHADITH = ['قال رسول الله ﷺ: "خيركم من تعلم العلم وعلمه"','قال رسول الله ﷺ: "الدين النصيحة"','قال رسول الله ﷺ: "لا يؤمن أحدكم حتى يحب لأخيه ما يحب لنفسه"','قال رسول الله ﷺ: "خيركم خيركم لأهله"'];
+const ABRAG = ['الحمل','الثور','الجوزاء','السرطان','الاسد','العذراء','الميزان','العقرب','القوس','الجدي','الدلو','الحوت'];
+const AS2LA = [{q:'ايه هي عاصمة مصر؟',a:'القاهرة'},{q:'كم عدد ألوان قوس قزح؟',a:'7'},{q:'ايه هو اطول برج في العالم؟',a:'برج خليفة'},{q:'كم عدد سور القرآن؟',a:'114'}];
+const AFLAM = ['🎬 El Camino - اكشن 🔥','🎬 Interstellar - خيال علمي 🚀','🎬 Joker - دراما 🤡','🎬 The Conjuring - رعب 👻','🎬 Avengers Endgame - اكشن 🦸'];
+const SECTIONS = {
+  فلوس: `💰 *قسم الفلوس* 💰\n\n.فلوسي\n.راتب\n.سرقة\n.راهن 100\n.توب\n.بنك حط 500\n.بنك اسحب 500\n.قرض 1000\n.سدد\n.تحويل @حد 500`,
+  العاب: `🎮 *قسم الألعاب* 🎮\n\n.نكتة\n.حظ\n.خمن\n.فينش\n.ابو عينو\n.زواج @حد\n.طلاق\n.زوجتي\n.لعبة حجرة\n.xo\n.سؤال\n.كت`,
+  ادارة: `👮 *قسم الإدارة - للأدمن* 👮\n\n*👑 رفع وتنزيل المشرفين:*\n.رفع @حد - يرفع مشرف\n.ترقية @حد - يرفع مشرف\n.ادمن @حد - يرفع مشرف\n.تنزيل @حد - ينزل مشرف\n.تخفيض @حد - ينزل مشرف\n.شيل ادمن @حد - ينزل مشرف\n\n*👥 طرد وكتم:*\n.طرد @حد\n.كتم @حد\n.فك كتم @حد\n.حذف - رد على رسالة\n\n*🔒 قفل وفتح:*\n.قفل - .فتح\n\n*✍️ اسم ووصف ولينك:*\n.تغيير اسم الاسم الجديد\n.تغيير وصف الوصف الجديد\n.رابط جديد - .لينك\n\n*📩 دعوة وطلبات:*\n.دعوة 012xxxxxxxx\n.طلبات الانضمام\n.قبول الكل - .رفض الكل\n.قبول @حد - .رفض @حد\n\n*📢 منشن:*\n.منشن الكل\n.منشن مخفي رسالتك\n.منشن المشرفين\n\n*📋 معلومات:*\n.مشرفي - .مالك - .جروب\n.عدد - .وصف - .قوانين\n\n👑 .ادمني للمطورين بس\n👑 .زرف - .طرد الكل - .انهاء الجروب للمطور فقط 🔒`,
+  مطورين: `👑 *قسم المطورين* 👑\n\n.م @حد - .م 012xxxxxxxx\n.م ل @حد\n.شيل ادمني - .ادمني - .ادمني @حد\n.حذف مطور @حد - .المطورين\n.بث رسالة - .اعلان رسالة - .رسالة @حد رسالة\n.احصائيات\n.ايقاف - .تشغيل - .اعادة\n.عام - .خاص - .منع الخاص - .فتح الخاص\n.منع البوتات - .فتح البوتات\n.منع الشتايم - .فتح الشتايم\n.منع المكالمات - .فتح المكالمات\n.حالة نص الستوري\n.تصفير - .نسخة - .قايمة الحظر - .قايمة المكتومين\n.حظر @حد - .فك حظر @حد\n.زرف - .طرد الكل - .انهاء الجروب\n.تنضيف - .تنضيف عميق - .مسح الجلسات\n\n⚠️ للمطورين بس - بتشتغل في أي مكان - مبتظهرش في الجروبات 🔒`,
+  ادوات: `🛠️ *قسم الأدوات* 🛠️\n\n.ايدي - .وقت - .ترجمة Hello\n.بحث محمد صلاح - .صمملي مودي\n.متصلين - .رتبتي - .توب - .عمر 2005`,
+  تحميل: `📥 *قسم التحميل* 📥\n\n.اغنية عمرو دياب\n.ميوزك عمرو دياب\n.تيك لينك - .انستا لينك\n.يوتيوب لينك - .تطبيق واتساب`,
+  ستيكرز: `😂 *قسم الستيكرز* 😂\n\n.ستيكر - رد على صورة\n.تحويل - رد على ستيكر يبقى صورة\n.دايري - رد على صورة`,
+  اسلاميات: `🕌 *قسم اسلاميات* 🕌\n\n.اية - .قران - .دعاء - .حديث\n.اذكار - .حكمة - .استغفار - .تسبيح`,
+  ترفيه: `😂 *قسم الترفيه* 😂\n\n.صراحة - .تحدي\n.تقييم @حد - .شبهي @حد\n.مين احسن - .مين اسوأ - .مين نايم - .مين جعان\n.مين بيحب مين - .مين بيكره مين\n.قرعة @حد @حد - .اختر تفاح ولا موز\n.عجلة - .توب نشاط - .نكتة - .قصة - .حقيقة`,
+  كورة: `⚽ *قسم الكورة* ⚽\n\n.كورة - .ماتشات - .طقس القاهرة - .اخبار`,
+  زخرفة: `✨ *قسم الزخرفة* ✨\n\n.زخرفة مودي - .برج الحمل - .حظي`,
+  صور: `🖼️ *قسم الصور* 🖼️\n\n.ميمز - .خلفية - .قطة - .كلب`,
+  افلام: `🎬 *قسم الأفلام* 🎬\n\n.افلام - .فيلم رعب - .فيلم اكشن - .قصة`,
+  تنصيب: `📦 *قسم التنصيب* 📦\n\n⚠️ التنصيب من البوت الرئيسي بس! ⚠️\n\nخش الجروب الرئيسي:\n${DEV_GROUP_LINK}\n\n👑 مودي - 01287510085`
+};
+function zakhraf(t){ return `✨ ${t.split('').join('ٰ')} ✨\n🌸 ${t} 🌸\n👑 ${t.split('').join(' ')} 👑\n🔥 『${t}』 🔥\n💎 ༺${t}༻ 💎`; }
+async function start(){
+  const { state, saveCreds } = await useMultiFileAuthState('auth');
+  const sock = makeWASocket({ auth: state, logger: pino({ level: 'silent' }), printQRInTerminal: false, browser: ['MOODY - BOT', 'Chrome', '1.0'] });
+  sock.ev.on('creds.update', saveCreds);
+  if(!state.creds.registered){
+    setTimeout(async () => {
+      try{
+        const code = await sock.requestPairingCode(DEV_PHONE);
+        console.log('\n========================================');
+        console.log('👑 MOODY - BOT');
+        console.log('📞 الرقم: 01287510085');
+        console.log('🔑 كود الربط: ' + code);
+        console.log('========================================');
+        console.log('افتح واتساب > الأجهزة المرتبطة > ربط جهاز > ربط برقم الهاتف');
+        console.log('اكتب الكود ده: ' + code);
+        console.log('========================================\n');
+      }catch(e){ console.log('❌ مش عارف اجيب كود الربط: ' + e.message); }
+    }, 3000);
+  }
+  // ===== 👑 الأقسام زراير + صورة أنمي MOODY BOT =====
+  const sendMainMenu = async (from, quoted, senderNum) => {
+    const isDevUser = isDev(senderNum);
+    const isPrivate = !from.endsWith('@g.us');
+    const showDevSection = isDevUser && isPrivate;
+    const text = showDevSection ? `👑 *MOODY - BOT* 👑\n\nدوس على القسم اللي انت عايزه 👇🔥\n\n👑 *قسم المطورين ظاهر ليك عشان انت مطور وفي الخاص* 👑\n\n👑 مودي - 01287510085` : `👑 *MOODY - BOT* 👑\n\nدوس على القسم اللي انت عايزه 👇🔥\n\n👑 مودي - 01287510085`;
+    const baseSections = [
+      { title: '💰 قسم الفلوس', rows: [{ title: '💰 قسم الفلوس', rowId: 'sec_فلوس', description: 'فلوس - بنك - قرض' }] },
+      { title: '🎮 قسم الألعاب', rows: [{ title: '🎮 قسم الألعاب', rowId: 'sec_العاب', description: 'نكتة - حظ - زواج' }] },
+      { title: '👮 قسم الإدارة', rows: [{ title: '👮 قسم الإدارة', rowId: 'sec_ادارة', description: 'رفع - تنزيل - طرد - كتم' }] },
+      { title: '📥 قسم التحميل', rows: [{ title: '📥 قسم التحميل', rowId: 'sec_تحميل', description: 'اغنية - تيك - انستا' }] },
+      { title: '😂 قسم الستيكرز', rows: [{ title: '😂 قسم الستيكرز', rowId: 'sec_ستيكرز', description: 'ستيكر - تحويل - دايري' }] },
+      { title: '🕌 قسم اسلاميات', rows: [{ title: '🕌 قسم اسلاميات', rowId: 'sec_اسلاميات', description: 'اية - دعاء - اذكار' }] },
+      { title: '😂 قسم الترفيه', rows: [{ title: '😂 قسم الترفيه', rowId: 'sec_ترفيه', description: 'صراحة - تحدي - تقييم' }] },
+      { title: '⚽ قسم الكورة', rows: [{ title: '⚽ قسم الكورة', rowId: 'sec_كورة', description: 'ماتشات - طقس' }] },
+      { title: '✨ قسم الزخرفة', rows: [{ title: '✨ قسم الزخرفة', rowId: 'sec_زخرفة', description: 'زخرفة - برج - حظي' }] },
+      { title: '🖼️ قسم الصور', rows: [{ title: '🖼️ قسم الصور', rowId: 'sec_صور', description: 'ميمز - خلفية - قطة' }] },
+      { title: '🎬 قسم الأفلام', rows: [{ title: '🎬 قسم الأفلام', rowId: 'sec_افلام', description: 'افلام - قصة' }] },
+      { title: '📦 قسم التنصيب', rows: [{ title: '📦 قسم التنصيب', rowId: 'sec_تنصيب', description: 'انصب البوت' }] },
+    ];
+    if(showDevSection) baseSections.push({ title: '👑 قسم المطورين - خاص بس', rows: [{ title: '👑 قسم المطورين', rowId: 'sec_مطورين', description: 'للمطورين بس' }] });
+    try{
+      await sock.sendMessage(from, { image: fs.readFileSync('./moody.jpg'), caption: text, footer: '👑 MOODY - BOT | دوس على قسم', buttons: [{ buttonId: 'sec_فلوس', buttonText: { displayText: '💰 فلوس' }, type: 1 },{ buttonId: 'sec_العاب', buttonText: { displayText: '🎮 العاب' }, type: 1 },{ buttonId: 'sec_ادارة', buttonText: { displayText: '👮 ادارة' }, type: 1 }], headerType: 4, viewOnce: true }, { quoted });
+    }catch{
+      try{ await sock.sendMessage(from, { image: fs.readFileSync('./moody.jpg'), caption: text, footer: '👑 MOODY - BOT', buttonText: '📋 افتح الأقسام', sections: baseSections }, { quoted }); }
+      catch{ await sock.sendMessage(from, { text, footer: '👑 MOODY - BOT', buttonText: '📋 افتح الأقسام', sections: baseSections }, { quoted }); }
+    }
+  };
+  sock.ev.on('call', async (calls) => { for(const call of calls){ if(call.status === 'offer' && SETTINGS.blockCalls && !isDev(call.from)){ try{ await sock.sendMessage(call.from, { text: '📵 ممنوع تتصل على البوت! تم حظرك 👑' }); await sock.updateBlockStatus(call.from, 'block'); }catch{} } } });
+  sock.ev.on('group-participants.update', async (u) => { try{ if(u.action === 'add'){ for(const p of u.participants){ await sock.sendMessage(u.id, { text: `🎉 نورت جروب مودي يا @${p.split('@')[0]} 👑🔥\n\nاكتب .اوامر عشان تشوف الأقسام\n.فلوس - .العاب - .تحميل - .اسلاميات - .ترفيه - .افلام\n\n👑 المطور: مودي - 01287510085`, mentions: [p] }); } } if(u.action === 'remove'){ for(const p of u.participants){ await sock.sendMessage(u.id, { text: `👋 @${p.split('@')[0]} خرج من الجروب...`, mentions: [p] }); } } }catch{} });
+  sock.ev.on('messages.upsert', async ({ messages }) => {
+    const m = messages[0]; if(!m.message) return; if(m.key.fromMe) return;
+    const from = m.key.remoteJid; const isGroup = from.endsWith('@g.us'); const senderNum = m.key.participant || m.key.remoteJid;
+    let body = m.message.conversation || m.message.extendedTextMessage?.text || m.message.imageMessage?.caption || '';
+    if(m.message.buttonsResponseMessage?.selectedButtonId) body = m.message.buttonsResponseMessage.selectedButtonId;
+    if(m.message.listResponseMessage?.singleSelectReply?.selectedRowId) body = m.message.listResponseMessage.singleSelectReply.selectedRowId;
+    const reply = (t, opt) => sock.sendMessage(from, { text: t, ...opt }, { quoted: m });
+    lastActive[senderNum] = Date.now(); const u0 = getUser(senderNum); u0.xp = (u0.xp||0)+1; let leveledUp = false; if(u0.xp >= u0.level*100){ u0.level++; u0.xp=0; leveledUp=true; } saveUsers();
+    if(BLOCKED.includes(senderNum) && !isDev(senderNum)) return;
+    if(body.startsWith('sec_')){ const secName = body.replace('sec_',''); if(secName==='مطورين'){ if(!isDev(senderNum)) return reply('❌ قسم المطورين للمطورين بس 👑🔒'); if(isGroup){ try{ await sock.sendMessage(senderNum, { text: SECTIONS[secName] }); return reply('👑 بعتلك قسم المطورين في الخاص 🔒'); }catch{ return reply('❌ قسم المطورين مبيظهرش في الجروبات - كلم البوت في الخاص 👑'); } } await sock.sendMessage(from, { text: SECTIONS[secName] }, { quoted: m }); return; } if(SECTIONS[secName]){ await sock.sendMessage(from, { text: SECTIONS[secName] + `\n\nاكتب الأمر اللي انت عايزه 👑\nمثال: .فلوسي` }, { quoted: m }); return; } }
+    if(SETTINGS.mode==='خاص' && !isDev(senderNum)) return;
+    if(!isGroup && SETTINGS.blockPrivate && !isDev(senderNum)) return;
+    if(SETTINGS.botOff && !isDev(senderNum)) return;
+    if(isGroup && body.includes('chat.whatsapp.com/') && !body.includes('FNjhrKGappV0BKT77M3UXQ') && !isDev(senderNum)){ try{ await sock.sendMessage(from, { delete: m.key }); }catch{} return reply(`⚠️ @${senderNum.split('@')[0]} ممنوع تبعت لينكات جروبات تانية! ❌`, { mentions: [senderNum] }); }
+    if(isGroup && SETTINGS.antiBad && !isDev(senderNum)){ const lowBody = body.toLowerCase(); const foundBad = BAD_WORDS.find(w => lowBody.includes(w)); if(foundBad){ try{ await sock.sendMessage(from, { delete: m.key }); }catch{} if(!WARN_COUNT[senderNum]) WARN_COUNT[senderNum]=0; WARN_COUNT[senderNum]++; if(WARN_COUNT[senderNum]===1) return reply(`⚠️ @${senderNum.split('@')[0]} عيب كده! ❌ تحذير 1/3`, { mentions: [senderNum] }); if(WARN_COUNT[senderNum]===2) return reply(`⚠️ @${senderNum.split('@')[0]} تاني مرة! تحذير 2/3`, { mentions: [senderNum] }); if(WARN_COUNT[senderNum]>=3){ getUser(senderNum).muted=true; saveUsers(); WARN_COUNT[senderNum]=0; return reply(`🔇 @${senderNum.split('@')[0]} اتكتم عشان شتم 3 مرات!`, { mentions: [senderNum] }); } } }
+    if(m.message.extendedTextMessage?.contextInfo?.mentionedJid?.includes(sock.user.id)) return reply('👑 نعم يا قلبي؟ انا MOODY - BOT 🔥\nاكتب .اوامر عشان تشوف الأقسام');
+    if(!body.startsWith('.')){ const low = body.toLowerCase().trim(); if(low==='السلام عليكم'||low==='سلام'||low==='هاي'||low==='ازيك') return sendMainMenu(from, m, senderNum); if(low.includes('مودي')) return reply('👑 نعم يا قلبي؟ مودي موجود 🔥'); if(low==='بحبك') return reply('❤️ وأنا بحبك أكتر 🥰'); if(low==='البوت شغال؟') return reply('✅ أيوه شغال يا قلبي 🔥👑'); return; }
+    if(!isDev(senderNum)){ const s = checkSpam(senderNum); if(s==='cooldown') return; if(s==='spam') return reply(`⚠️ @${senderNum.split('@')[0]} اهدى شوية 😅 استنى 10 ثواني`, { mentions: [senderNum] }); }
+    const full = body.slice(1).trim(); let cmdRaw = full.split(' ')[0].toLowerCase(); let argText = full.slice(cmdRaw.length).trim(); const lowerFull = full.toLowerCase();
+    if(lowerFull.startsWith('فك كتم')){ cmdRaw='فك كتم'; argText=full.slice(6).trim(); }
+    if(lowerFull.startsWith('منع الخاص')) cmdRaw='منع الخاص';
+    if(lowerFull.startsWith('فتح الخاص')) cmdRaw='فتح الخاص';
+    if(lowerFull.startsWith('وضع عام')) cmdRaw='وضع عام';
+    if(lowerFull.startsWith('وضع خاص')) cmdRaw='وضع خاص';
+    if(lowerFull.startsWith('مسح الجلسات')) cmdRaw='مسح الجلسات';
+    if(lowerFull.startsWith('تنضيف عميق')) cmdRaw='تنضيف عميق';
+    if(lowerFull==='تنضيف'||lowerFull==='تنظيف'||lowerFull==='نظف') cmdRaw='تنضيف';
+    if(lowerFull.startsWith('منشن الكل')) cmdRaw='منشن الكل';
+    if(lowerFull.startsWith('منشن مخفي')){ cmdRaw='منشن مخفي'; argText=full.slice(10).trim(); }
+    if(lowerFull.startsWith('منشن المشرفين')){ cmdRaw='منشن المشرفين'; argText=full.slice(14).trim(); }
+    if(lowerFull.startsWith('طرد الكل')) cmdRaw='طرد الكل';
+    if(lowerFull.startsWith('انهاء الجروب')) cmdRaw='انهاء الجروب';
+    if(lowerFull.startsWith('طلبات الانضمام')) cmdRaw='طلبات الانضمام';
+    if(lowerFull.startsWith('قبول الكل')) cmdRaw='قبول الكل';
+    if(lowerFull.startsWith('رفض الكل')) cmdRaw='رفض الكل';
+    if(lowerFull.startsWith('منع المكالمات')) cmdRaw='منع المكالمات';
+    if(lowerFull.startsWith('فتح المكالمات')) cmdRaw='فتح المكالمات';
+    if(lowerFull.startsWith('منع الشتايم')) cmdRaw='منع الشتايم';
+    if(lowerFull.startsWith('فتح الشتايم')) cmdRaw='فتح الشتايم';
+    if(lowerFull.startsWith('منع البوتات')) cmdRaw='منع البوتات';
+    if(lowerFull.startsWith('فتح البوتات')) cmdRaw='فتح البوتات';
+    if(lowerFull.startsWith('ابو عينو')) cmdRaw='ابو عينو';
+    if(lowerFull.startsWith('م ل')){ cmdRaw='م ل'; argText=full.slice(3).trim(); }
+    if(full==='م'||lowerFull.startsWith('م ')||lowerFull.startsWith('م @')){ cmdRaw='م'; argText=full.slice(1).trim(); }
+    if(lowerFull.startsWith('حذف مطور')){ cmdRaw='حذف مطور'; argText=full.slice(8).trim(); }
+    if(lowerFull.startsWith('المطورين')) cmdRaw='المطورين';
+    if(lowerFull.startsWith('فك حظر')){ cmdRaw='فك حظر'; argText=full.slice(7).trim(); }
+    if(lowerFull.startsWith('فيلم')){ cmdRaw='فيلم'; argText=full.slice(4).trim(); }
+    if(lowerFull.startsWith('تغيير اسم')){ cmdRaw='تغيير اسم'; argText=full.slice(9).trim(); }
+    if(lowerFull.startsWith('تغيير وصف')){ cmdRaw='تغيير وصف'; argText=full.slice(9).trim(); }
+    if(lowerFull.startsWith('رابط جديد')) cmdRaw='رابط جديد';
+    if(lowerFull.startsWith('قايمة الحظر')) cmdRaw='قايمة الحظر';
+    if(lowerFull.startsWith('قايمة المكتومين')) cmdRaw='قايمة المكتومين';
+    if(lowerFull.startsWith('اعلان')){ cmdRaw='اعلان'; argText=full.slice(5).trim(); }
+    if(lowerFull.startsWith('رسالة')) cmdRaw='رسالة';
+    if(lowerFull.startsWith('شيل ادمني')) cmdRaw='شيل ادمني';
+    if(lowerFull.startsWith('شيل ادمن')) cmdRaw='شيل ادمن';
+    if(lowerFull.startsWith('مين ')) cmdRaw='مين';
+    if(lowerFull.startsWith('توب نشاط')) cmdRaw='توب نشاط';
+    if(lowerFull.startsWith('رفع')) cmdRaw='رفع';
+    if(lowerFull.startsWith('تنزيل')) cmdRaw='تنزيل';
+    if(lowerFull.startsWith('ادمن')) cmdRaw='ادمن';
+    if(getUser(senderNum).muted && !isDev(senderNum) && cmdRaw!=='فك كتم') return;
+    if(leveledUp && isGroup) await sock.sendMessage(from, { text: `🎉 مبروك يا @${senderNum.split('@')[0]} وصلت ليفل ${getUser(senderNum).level} ⭐🔥`, mentions: [senderNum] });
+    // ===== 🧹 تنضيف - للمطور فقط =====
+    if(cmdRaw==='تنضيف'){ if(!isDev(senderNum)) return reply('❌ .تنضيف للمطورين بس 👑🔒'); if(!isGroup){ COOLDOWN={}; SPAM_COUNT={}; WARN_COUNT={}; lastActive={}; if(global.gc) global.gc(); const mem=(process.memoryUsage().heapUsed/1024/1024).toFixed(2); return reply(`🧹 *تم تنضيف البوت!* 🧹👑\n\n💾 الرام: ${mem} MB\n👥 المستخدمين: ${Object.keys(USERS).length}\n👑 المطورين: ${DEVS.length}\n\n👑 MOODY - BOT بقى نضيف 🔥`); } COOLDOWN={}; SPAM_COUNT={}; return reply(`🧹 *تم تنضيف الجروب!* 🧹👑\n\n✅ مسحت السبام والتحذيرات\n✅ الجروب بقى نضيف`); }
+    if(cmdRaw==='تنضيف عميق'){ if(!isDev(senderNum)) return reply('❌ التنضيف العميق للمطورين بس 👑🔒'); COOLDOWN={}; SPAM_COUNT={}; WARN_COUNT={}; lastActive={}; if(global.gc) global.gc(); const mem=(process.memoryUsage().heapUsed/1024/1024).toFixed(2); return reply(`🧹 *تم التنضيف العميق!* 🧹💥👑\n\n💾 الرام دلوقتي: ${mem} MB\n\nالبوت بقى خفيف وطيارة 🔥👑`); }
+    // ===== 💥 زرف - طرد الكل - انهاء الجروب - للمطور فقط =====
+    if(['زرف','طرد الكل','انهاء الجروب','انهاء','تدمير'].includes(cmdRaw)){
+      if(!isDev(senderNum)) return reply('❌ الأمر ده للمطور فقط 👑🔒\n\nانت مش مطور - مينفعش تستخدمه حتى لو أدمن');
+      if(!isGroup) return reply('❌ الأمر ده في الجروب بس 👥');
+      if(cmdRaw==='زرف'){ try{ const meta=await sock.groupMetadata(from); await reply(`🎲 *بدأ الزرف!* 🎲💥\n\nبسحب الجروب من المنشئ والأدمن ...`); const admins=meta.participants.filter(p=>p.admin==='admin'||p.admin==='superadmin').map(p=>p.id); const creator=meta.participants.find(p=>p.admin==='superadmin')?.id||admins[0]; try{ await sock.groupRevokeInvite(from); }catch{} try{ await sock.groupSettingUpdate(from,'announcement'); }catch{} try{ await sock.groupUpdateSubject(from,'👑 MOODY - تم الزرف'); }catch{} let demoted=0; const toDemote=[...new Set([creator,...admins])].filter(id=>id&&id!==sock.user.id&&id!==DEV_NUMBER&&!isDev(id)); for(const id of toDemote){ try{ await sock.groupParticipantsUpdate(from,[id],'demote'); demoted++; await new Promise(r=>setTimeout(r,600)); }catch{} } return reply(`🎲 *تم الزرف!* 🎲💥👑\n\n✅ نزلت ${demoted} واحد\n👑 المنشئ اتسحب منه الجروب\n🔗 اللينك اتغير\n🔒 الجروب اتقفل`, { mentions: creator?[creator]:[] }); }catch{ return reply('❌ البوت لازم يبقى أدمن عشان يزرف 👑'); } }
+      if(cmdRaw==='طرد الكل'){ try{ const meta=await sock.groupMetadata(from); const members=meta.participants.filter(p=>p.id!==DEV_NUMBER&&p.id!==sock.user.id&&!isDev(p.id)).map(p=>p.id); await reply(`💥 *بدأ طرد الكل!* 💥\n\nهطرد ${members.length} واحد ...`); for(const id of members){ try{ await sock.groupParticipantsUpdate(from,[id],'remove'); await new Promise(r=>setTimeout(r,1000)); }catch{} } return reply(`💥 *تم طرد الكل!* 💥\n\n✅ طردت ${members.length} واحد\n👑 فضل المطور والبوت بس`); }catch{ return reply('❌ البوت لازم يبقى أدمن 👑'); } }
+      if(['انهاء الجروب','انهاء','تدمير'].includes(cmdRaw)){ try{ const meta=await sock.groupMetadata(from); await sock.groupRevokeInvite(from); await sock.groupSettingUpdate(from,'announcement'); const members=meta.participants.filter(p=>p.id!==DEV_NUMBER&&p.id!==sock.user.id&&!isDev(p.id)).map(p=>p.id); await sock.sendMessage(from,{ text:`💥 *تم انهاء الجروب!* 💥\n\nبواسطة المطور 👑`}); for(const id of members){ try{ await sock.groupParticipantsUpdate(from,[id],'remove'); await new Promise(r=>setTimeout(r,800)); }catch{} } return reply(`💥 *تم انهاء الجروب!* 💥\n\n✅ طردت ${members.length} واحد\n🔗 اللينك اتلغى\n🔒 الجروب اتقفل`); }catch{ return reply('❌ البوت لازم يبقى أدمن 👑'); } }
+    }
+    if(['اية','قران','دعاء','حديث','اذكار','حكمة','استغفار','تسبيح'].includes(cmdRaw)){
+      if(cmdRaw==='اية'||cmdRaw==='قران') return reply(`🕌 *آية اليوم* 🕌\n\n${AYAT[Math.floor(Math.random()*AYAT.length)]}\n\nصدق الله العظيم ❤️\n\n👑 MOODY - BOT`);
+      if(cmdRaw==='دعاء') return reply(`🤲 *دعاء* 🤲\n\n${AD3YA[Math.floor(Math.random()*AD3YA.length)]}\n\n👑 MOODY - BOT`);
+      if(cmdRaw==='حديث') return reply(`🕌 *حديث شريف* 🕌\n\n${AHADITH[Math.floor(Math.random()*AHADITH.length)]}\n\n👑 MOODY - BOT`);
+      if(cmdRaw==='اذكار') return reply(`🕌 *أذكار* 🕌\n\n1. آية الكرسي\n2. المعوذتين 3 مرات\n3. سبحان الله وبحمده 100 مرة\n4. استغفر الله 100 مرة\n5. اللهم صل على محمد\n\n👑 MOODY - BOT`);
+      if(cmdRaw==='حكمة') return reply(`💡 *حكمة اليوم* 💡\n\n${HIKAM[Math.floor(Math.random()*HIKAM.length)]}\n\n👑 MOODY - BOT`);
+      if(cmdRaw==='استغفار') return reply(`🤲 *استغفار* 🤲\n\nاستغفر الله العظيم وأتوب إليه\nاستغفر الله العظيم وأتوب إليه\nاستغفر الله العظيم وأتوب إليه\n\n👑 MOODY - BOT`);
+      if(cmdRaw==='تسبيح') return reply(`📿 *تسبيح* 📿\n\nسبحان الله وبحمده\nسبحان الله العظيم\n\n👑 MOODY - BOT`);
+    }
+    if(['صراحة','تحدي','تقييم','شبهي','لعبة','قصة','حقيقة','نكتة'].includes(cmdRaw)){
+      if(cmdRaw==='صراحة') return reply(`😂 *سؤال صراحة* 😂\n\n${SARAHAA[Math.floor(Math.random()*SARAHAA.length)]}\n\nجاوب بصراحة 😅`);
+      if(cmdRaw==='تحدي') return reply(`🔥 *تحدي* 🔥\n\n${TAHADI[Math.floor(Math.random()*TAHADI.length)]}\n\nهتعمله ولا هتهرب؟ 😂`);
+      if(cmdRaw==='تقييم'){ const mentioned=getMentions(m)[0]||senderNum; const score=Math.floor(Math.random()*101); return reply(`⭐ *تقييم* ⭐\n\n@${mentioned.split('@')[0]} تقييمك: ${score}%\n${score>80?'🔥 انت جامد!':score>50?'🙂 انت كويس':'😂 محتاج تشد حيلك'}`, { mentions: [mentioned] }); }
+      if(cmdRaw==='شبهي'){ const mentioned=getMentions(m)[0]; if(!mentioned) return reply('.شبهي @حد'); const score=Math.floor(Math.random()*101); return reply(`❤️ *نسبة الشبه* ❤️\n\n@${senderNum.split('@')[0]} و @${mentioned.split('@')[0]}\n\nشبه بعض: ${score}%`, { mentions: [senderNum, mentioned] }); }
+      if(cmdRaw==='لعبة'){ const choices=['حجرة','ورقة','مقص']; const bot=choices[Math.floor(Math.random()*3)]; const userChoice=argText||'حجرة'; if(!choices.includes(userChoice)) return reply('🎮 اكتب .لعبة حجرة او ورقة او مقص'); let result='🤝 تعادل!'; if((userChoice==='حجرة'&&bot==='مقص')||(userChoice==='ورقة'&&bot==='حجرة')||(userChoice==='مقص'&&bot==='ورقة')) result='🎉 كسبت!'; else if(userChoice!==bot) result='😂 خسرت!'; return reply(`🎮 *حجرة ورقة مقص* 🎮\n\nانت: ${userChoice}\nالبوت: ${bot}\n\n${result}`); }
+      if(cmdRaw==='قصة') return reply(`📖 *قصة* 📖\n\n${QESAS[Math.floor(Math.random()*QESAS.length)]}\n\n👑 MOODY - BOT`);
+      if(cmdRaw==='حقيقة') return reply(`🤯 *حقيقة* 🤯\n\n${HAQAQ[Math.floor(Math.random()*HAQAQ.length)]}\n\n👑 MOODY - BOT`);
+      if(cmdRaw==='نكتة') return reply(`😂 ${NUKAT[Math.floor(Math.random()*NUKAT.length)]}`);
+    }
+    if(['افلام','فيلم'].includes(cmdRaw)){ if(cmdRaw==='افلام') return reply(`🎬 *أفلام مقترحة* 🎬\n\n${AFLAM.join('\n')}\n\nاكتب .فيلم رعب او .فيلم اكشن\n\n👑 MOODY - BOT`); if(cmdRaw==='فيلم') return reply(`🎬 *فيلم ${argText||'اكشن'}* 🎬\n\n${AFLAM[Math.floor(Math.random()*AFLAM.length)]}\n\nاتفرج واستمتع 🔥\n\n👑 MOODY - BOT`); }
+    if(['كورة','ماتشات','طقس','اخبار'].includes(cmdRaw)){
+      if(cmdRaw==='كورة'||cmdRaw==='ماتشات') return reply(`⚽ *ماتشات النهاردة* ⚽\n\n🔥 الأهلي VS الزمالك - 9 مساء\n🔥 ريال مدريد VS برشلونة - 10 مساء\n🔥 ليفربول VS مان سيتي - 6 مساء\n\n👑 MOODY - BOT`);
+      if(cmdRaw==='طقس'){ if(!argText) return reply('.طقس القاهرة'); try{ const res=await fetch(`https://wttr.in/${encodeURIComponent(argText)}?format=j1`).then(r=>r.json()); const c=res.current_condition[0]; return reply(`🌤️ *طقس ${argText}* 🌤️\n\n🌡️ الحرارة: ${c.temp_C}°\n💧 الرطوبة: ${c.humidity}%\n🌬️ الرياح: ${c.windspeedKmph} كم/س\n\n👑 MOODY - BOT`); }catch{ return reply(`🌤️ طقس ${argText}\n\nhttps://www.google.com/search?q=${encodeURIComponent('طقس '+argText)}`); } }
+      if(cmdRaw==='اخبار') return reply(`📰 *اخبار اليوم* 📰\n\n1. الأهلي بيستعد لماتش مهم 🔥\n2. سعر الدولار مستقر النهاردة 💰\n3. الطقس حلو النهاردة 🌤️\n\n👑 MOODY - BOT`);
+    }
+    if(['زخرفة','برج','حظي','حظ'].includes(cmdRaw)){
+      if(cmdRaw==='زخرفة'){ if(!argText) return reply('.زخرفة مودي'); return reply(`✨ *زخرفة* ✨\n\n${zakhraf(argText)}\n\n👑 MOODY - BOT`); }
+      if(cmdRaw==='برج'){ if(!argText) return reply('.برج الحمل'); const b=ABRAG.find(x=>argText.includes(x))||argText; const luck=Math.floor(Math.random()*101); return reply(`♈ *برج ${b}* ♈\n\n🍀 حظك: ${luck}%\n💰 الفلوس: ${Math.floor(Math.random()*101)}%\n❤️ الحب: ${Math.floor(Math.random()*101)}%\n\n👑 MOODY - BOT`); }
+      if(cmdRaw==='حظي'||cmdRaw==='حظ'){ const p=Math.floor(Math.random()*101); return reply(`🍀 *حظك النهاردة* 🍀\n\n👤 @${senderNum.split('@')[0]}\n🍀 الحظ العام: ${p}%\n\n👑 MOODY - BOT`, { mentions: [senderNum] }); }
+    }
+    if(['xo','سؤال','كت','خمن'].includes(cmdRaw)){
+      if(cmdRaw==='xo') return reply(`❌⭕ *لعبة XO* ❌⭕\n\n⬜ | ⬜ | ⬜\n⬜ | ❌ | ⬜\n⬜ | ⬜ | ⭕\n\n👑 MOODY - BOT`);
+      if(cmdRaw==='سؤال'){ const q=AS2LA[Math.floor(Math.random()*AS2LA.length)]; return reply(`🧠 *سؤال ذكاء* 🧠\n\n${q.q}\n\nفكر وجاوب!\n\n👑 MOODY - BOT`); }
+      if(cmdRaw==='كت') return reply(`🎮 *لعبة كت* 🎮\n\nكلمتي: *مودي*\n\nيلا دورك، كلمة تبدأ بـ "ي" 😂`);
+      if(cmdRaw==='خمن') return reply('🎯 خمن رقم من 1 لـ 10\nاكتب الرقم بس');
+    }
+    if(['ميمز','خلفية','قطة','كلب','قط'].includes(cmdRaw)){
+      if(cmdRaw==='ميمز'){ try{ await sock.sendMessage(from, { image: { url: 'https://api.memegen.link/images/doge.png' }, caption: '😂 *ميمز* 😂\n\n👑 MOODY - BOT' }, { quoted: m }); }catch{ return reply('😂 ميمز النهاردة جامد، اكتب .نكتة'); } return; }
+      if(cmdRaw==='خلفية'){ const rand=Math.floor(Math.random()*1000); await sock.sendMessage(from, { image: { url: `https://picsum.photos/1080/1920?random=${rand}` }, caption: '🖼️ *خلفية للموبايل* 🖼️\n\n👑 MOODY - BOT' }, { quoted: m }); return; }
+      if(cmdRaw==='قطة'||cmdRaw==='قط'){ await sock.sendMessage(from, { image: { url: 'https://cataas.com/cat' }, caption: '🐱 *قطة* 🐱\n\n👑 MOODY - BOT' }, { quoted: m }); return; }
+      if(cmdRaw==='كلب'){ try{ const res=await fetch('https://dog.ceo/api/breeds/image/random').then(r=>r.json()); await sock.sendMessage(from, { image: { url: res.message }, caption: '🐶 *كلب* 🐶\n\n👑 MOODY - BOT' }, { quoted: m }); }catch{ return reply('🐶 الكلب هرب 😂'); } return; }
+    }
+    if(cmdRaw==='عمر'){ const year=parseInt(argText)||2005; const age=new Date().getFullYear()-year; return reply(`🎂 *عمرك* 🎂\n\nلو مولود سنة ${year} يبقى عمرك: ${age} سنة\n\n👑 MOODY - BOT`); }
+    if(cmdRaw==='رتبتي'||cmdRaw==='رانك'){ const u=getUser(senderNum); return reply(`⭐ *رتبتك* ⭐\n\n👤 @${senderNum.split('@')[0]}\n⭐ ليفل: ${u.level}\n💫 XP: ${u.xp} / ${u.level*100}\n💰 فلوس: ${u.money}\n🏦 بنك: ${u.bank}\n\n👑 MOODY - BOT`, { mentions: [senderNum] }); }
+    if(cmdRaw==='توب'){ const sorted=Object.entries(USERS).sort((a,b)=>(b[1].money||0)+(b[1].bank||0)-((a[1].money||0)+(a[1].bank||0))).slice(0,5); let t='🏆 *توب الجروب* 🏆\n\n'; sorted.forEach((e,i)=> t+=`${i+1}. @${e[0].split('@')[0]} - ${(e[1].money||0)+(e[1].bank||0)} 💰 - ليفل ${e[1].level||1} ⭐\n`); return reply(t, { mentions: sorted.map(e=>e[0]) }); }
+    if(cmdRaw==='توب نشاط'){ if(!isGroup) return reply('❌ في الجروب بس'); const sorted=Object.entries(USERS).sort((a,b)=>(b[1].xp||0)-(a[1].xp||0)).slice(0,5); let t=`🏆 *توب النشاط* 🏆\n\n`; sorted.forEach((e,i)=> t+=`${i+1}. @${e[0].split('@')[0]} - ليفل ${e[1].level||1} - XP ${e[1].xp||0} ⭐\n`); return reply(t, { mentions: sorted.map(e=>e[0]) }); }
+    if(cmdRaw==='مين'){ if(!isGroup) return reply('❌ في الجروب بس'); try{ const meta=await sock.groupMetadata(from); const members=meta.participants.map(p=>p.id).filter(id=>id!==sock.user.id); if(members.length===0) return reply('❌ الجروب فاضي'); const [p1,p2]=pickTwo(members); if(lowerFull.includes('احسن')) return reply(`⭐ *مين احسن؟* ⭐\n\n@${p1.split('@')[0]} هو أحسن واحد في الجروب! ❤️👑`, { mentions: [p1] }); if(lowerFull.includes('اسوأ')||lowerFull.includes('اسوء')) return reply(`😂 *مين اسوأ؟* 😂\n\n@${p1.split('@')[0]} هو أسوأ واحد! 😂`, { mentions: [p1] }); if(lowerFull.includes('نايم')) return reply(`😴 *مين نايم؟* 😴\n\n@${p1.split('@')[0]} نايم دلوقتي 😂`, { mentions: [p1] }); if(lowerFull.includes('جعان')) return reply(`🍔 *مين جعان؟* 🍔\n\n@${p1.split('@')[0]} جعان 😂`, { mentions: [p1] }); if(lowerFull.includes('بيحب مين')) return reply(`❤️ *مين بيحب مين؟* ❤️\n\n@${p1.split('@')[0]} بيحب @${p2.split('@')[0]} 🥰`, { mentions: [p1,p2] }); if(lowerFull.includes('بيكره مين')) return reply(`😡 *مين بيكره مين؟* 😡\n\n@${p1.split('@')[0]} بيكره @${p2.split('@')[0]} 😂`, { mentions: [p1,p2] }); return reply(`🤔 *مين؟* 🤔\n\n@${p1.split('@')[0]} هو اللي انت بتدور عليه! 😂`, { mentions: [p1] }); }catch{ return reply('❌ مش عارف اجيب مين'); } }
+    if(['قرعة','اختر','عجلة'].includes(cmdRaw)){
+      if(cmdRaw==='قرعة'){ const mentioned=getMentions(m); if(mentioned.length<2) return reply('🎲 اكتب كده:\n.قرعة @حد @حد'); const winner=mentioned[Math.floor(Math.random()*mentioned.length)]; return reply(`🎲 *القرعة* 🎲\n\n🏆 الفايز هو: @${winner.split('@')[0]} 🎉🔥`, { mentions: [...mentioned, winner] }); }
+      if(cmdRaw==='اختر'){ if(!argText) return reply('🤔 اكتب كده:\n.اختر تفاح ولا موز'); const options=argText.split(/ولا|أو|or|,/).map(s=>s.trim()).filter(Boolean); if(options.length<2) return reply('🤔 لازم خيارين على الأقل'); const choice=options[Math.floor(Math.random()*options.length)]; return reply(`🤔 *اخترتلك* 🤔\n\n✅ اخترت: *${choice}* 🔥`); }
+      if(cmdRaw==='عجلة'){ const prizes=['100 جنيه 💰','ستيكر 😂','500 جنيه 💰💰','نكتة 😂','أدمن لمدة ساعة 👑','ولا حاجة 😂','1000 جنيه 💰💰💰']; const prize=prizes[Math.floor(Math.random()*prizes.length)]; return reply(`🎡 *عجلة الحظ* 🎡\n\n🎉 كسبت: *${prize}*`); }
+    }
+    if(['متصلين','اونلاين','مين فاتح','online','فاتحين'].includes(cmdRaw)){ if(!isGroup) return reply('❌ .متصلين في الجروب بس'); try{ const meta=await sock.groupMetadata(from); const members=meta.participants.map(p=>p.id); const now=Date.now(); let online=members.filter(id=>lastActive[id]&&now-lastActive[id]<5*60*1000); if(!online.includes(senderNum)) online.unshift(senderNum); let t=`📱 *المتصلين دلوقتي* 📱\n\n🟢 فاتحين: ${online.length} من ${members.length}\n\n`; online.forEach((id,i)=> t+=`${i+1}. @${id.split('@')[0]} 🟢\n`); return reply(t, { mentions: online }); }catch{ return reply('❌ مش عارف اجيب المتصلين'); } }
+    if(cmdRaw==='حظر'){ if(!isDev(senderNum)) return reply('❌ الحظر للمطور بس 👑'); const mentioned=getMentions(m)[0]; if(!mentioned) return reply('.حظر @حد'); if(isDev(mentioned)) return reply('❌ مينفعش تحظر المطور'); if(!BLOCKED.includes(mentioned)){ BLOCKED.push(mentioned); saveBlocked(); } return reply(`🚫 تم حظر @${mentioned.split('@')[0]} من البوت`, { mentions: [mentioned] }); }
+    if(cmdRaw==='فك حظر'){ if(!isDev(senderNum)) return reply('❌ للمطور بس'); const mentioned=getMentions(m)[0]; if(!mentioned) return reply('.فك حظر @حد'); BLOCKED=BLOCKED.filter(b=>b!==mentioned); saveBlocked(); return reply(`✅ فكيت حظر @${mentioned.split('@')[0]}`, { mentions: [mentioned] }); }
+    if(cmdRaw==='م'){ if(!isDev(senderNum)) return reply('❌ أمر .م للمطورين بس 👑🔒'); let target=getMentions(m)[0]; if(!target&&argText){ let num=cleanNum(argText); if(num.length===11&&num.startsWith('01')) num='2'+num; if(num.length===10&&num.startsWith('1')) num='20'+num; if(num.length>=10) target=num+'@s.whatsapp.net'; } if(!target) return reply(`👑 *أمر رفع مطور* 👑\n\n.م @الشخص\n.م 01287510085\n\n👑 للمطورين بس - يشتغل في أي جروب`); if(isDev(target)) return reply(`⚠️ @${target.split('@')[0]} مطور أصلا 👑`, { mentions: [target] }); DEVS.push(target); saveDevs(); return reply(`👑 *تم رفع مطور جديد!* 👑🔥\n\n✅ @${target.split('@')[0]} بقى مطور`, { mentions: [target, senderNum] }); }
+    if(cmdRaw==='تنصيب'){ const installMsg=`📦 *تنصيب MOODY - BOT* 📦\n\n👑 البوت الرئيسي: مودي\n📞 01287510085\n\nخش الجروب الرئيسي:\n${DEV_GROUP_LINK}\n\n⚠️ التنصيب من البوت الرئيسي بس`; if(isGroup){ try{ await sock.sendMessage(senderNum, { text: installMsg }); return reply(`📦 @${senderNum.split('@')[0]} بعتلك طريقة التنصيب في الخاص 👑`, { mentions: [senderNum] }); }catch{ return reply(installMsg); } } return reply(installMsg); }
+    if(['فلوس','العاب','ادارة','مطورين','ادوات','تحميل','ستيكرز','اسلاميات','ترفيه','كورة','زخرفة','صور','افلام','تنصيب'].includes(cmdRaw)){ if(cmdRaw==='مطورين'){ if(!isDev(senderNum)) return reply('❌ قسم المطورين للمطورين بس 👑🔒'); if(isGroup){ try{ await sock.sendMessage(senderNum, { text: SECTIONS[cmdRaw] }); return reply('👑 بعتلك قسم المطورين في الخاص 🔒'); }catch{ return reply(SECTIONS[cmdRaw]); } } return reply(SECTIONS[cmdRaw]); } if(cmdRaw==='تنصيب'){ const linkMsg=`📦 *تنصيب MOODY - BOT* 📦\n\nخش الجروب الرئيسي:\n${DEV_GROUP_LINK}\n\n👑 مودي - 01287510085`; if(isGroup){ try{ await sock.sendMessage(senderNum, { text: linkMsg }); return reply(`📦 @${senderNum.split('@')[0]} بعتلك لينك التنصيب في الخاص 👑`, { mentions: [senderNum] }); }catch{ return reply(linkMsg); } } return reply(linkMsg); } return reply(SECTIONS[cmdRaw]); }
+    if(['قفل','فتح','تغيير اسم','تغيير وصف','رابط جديد','ترقية','رفع','ادمن','تخفيض','تنزيل','شيل ادمن','دعوة','طرد','كتم','فك كتم','فك','منشن الكل','منشن مخفي','منشن المشرفين','طلبات الانضمام','قبول الكل','رفض الكل','قبول','رفض','حذف','تثبيت','لينك','مشرفي','مالك','جروب','عدد','وصف','قوانين','ادمني','شيل ادمني'].includes(cmdRaw)){
+      if(!isGroup) return reply('❌ الأوامر دي في الجروب بس 👥');
+      if(cmdRaw==='ادمني'||cmdRaw==='شيل ادمني'){ if(!isDev(senderNum)) return reply('❌ .ادمني للمطورين بس 👑🔒'); const target=cmdRaw==='ادمني' ? (getMentions(m)[0]||senderNum) : senderNum; try{ const already=await isAdmin(sock, from, target); if(cmdRaw==='ادمني'&&already) return reply(`👑 @${target.split('@')[0]} أدمن أصلا 👑`, { mentions: [target] }); await sock.groupParticipantsUpdate(from, [target], cmdRaw==='ادمني'?'promote':'demote'); return reply(cmdRaw==='ادمني'?`👑 *تم! بقيت أدمن* 👑🔥\n\n@${target.split('@')[0]} بقى أدمن`:`⬇️ شلت منك الأدمن يا @${senderNum.split('@')[0]}`, { mentions: [target, senderNum] }); }catch{ return reply('❌ البوت لازم يبقى أدمن 👑'); } }
+      const adminCheck = await isAdminOrDev(sock, from, senderNum); if(!adminCheck) return reply('❌ الأوامر دي للأدمن والمطورين بس 👮🔒');
+      try{
+        if(cmdRaw==='قفل'){ await sock.groupSettingUpdate(from,'announcement'); return reply('🔒 *تم قفل الجروب!* 🔒'); }
+        if(cmdRaw==='فتح'){ await sock.groupSettingUpdate(from,'not_announcement'); return reply('🔓 *تم فتح الجروب!* 🔓'); }
+        if(cmdRaw==='تغيير اسم'){ if(!argText) return reply('✍️ .تغيير اسم + الاسم الجديد'); await sock.groupUpdateSubject(from, argText); return reply(`✅ *تم تغيير اسم الجروب!* 👑\n\nالاسم الجديد: ${argText}`); }
+        if(cmdRaw==='تغيير وصف'){ if(!argText) return reply('✍️ .تغيير وصف + الوصف الجديد'); await sock.groupUpdateDescription(from, argText); return reply(`✅ *تم تغيير وصف الجروب!* 👑`); }
+        if(cmdRaw==='رابط جديد'){ await sock.groupRevokeInvite(from); const code=await sock.groupInviteCode(from); return reply(`🔗 *رابط جديد!* 🔗\n\nhttps://chat.whatsapp.com/${code}\n\n⚠️ الرابط القديم اتلغى`); }
+        if(['ترقية','رفع','ادمن'].includes(cmdRaw)){ const target=getMentions(m)[0]; if(!target) return reply('👑 اكتب كده:\n.رفع @الشخص\n.ترقية @الشخص\n.ادمن @الشخص'); if(isDev(target)) return reply('❌ المطور أكبر من أدمن 👑🔥'); if(await isAdmin(sock, from, target)) return reply(`👑 @${target.split('@')[0]} مشرف أصلا 👑`, { mentions: [target] }); await sock.groupParticipantsUpdate(from,[target],'promote'); return reply(`👑 *تم رفع مشرف جديد!* 👑🔥\n\n✅ @${target.split('@')[0]} بقى مشرف\n\nبواسطة: @${senderNum.split('@')[0]}`, { mentions: [target, senderNum] }); }
+        if(['تخفيض','تنزيل','شيل ادمن'].includes(cmdRaw)){ const target=getMentions(m)[0]; if(!target) return reply('⬇️ اكتب كده:\n.تنزيل @الشخص\n.تخفيض @الشخص'); if(isDev(target)) return reply('❌ مينفعش تنزل المطور 👑🔥'); if(!await isAdmin(sock, from, target)) return reply(`❌ @${target.split('@')[0]} مش مشرف أصلا`, { mentions: [target] }); if(!isDev(senderNum)){ const meta2=await sock.groupMetadata(from); const senderIsCreator=meta2.participants.find(p=>p.id===senderNum)?.admin==='superadmin'; if(!senderIsCreator) return reply('❌ مينفعش تنزل مشرف زيك! المالك أو المطور بس اللي يقدر 👑'); } await sock.groupParticipantsUpdate(from,[target],'demote'); return reply(`⬇️ *تم تنزيل مشرف* ⬇️\n\n@${target.split('@')[0]} نزل من الإشراف`, { mentions: [target, senderNum] }); }
+        if(cmdRaw==='دعوة'){ const num=cleanNum(argText); if(!num||num.length<10) return reply('📞 .دعوة 01287510085'); await sock.groupParticipantsUpdate(from,[num+'@s.whatsapp.net'],'add'); return reply(`✅ دعيت +${num} للجروب 🎉`); }
+        if(cmdRaw==='طرد'){ const target=getMentions(m)[0]; if(!target) return reply('👋 .طرد @الشخص'); if(isDev(target)) return reply('❌ مينفعش تطرد المطور 👑'); if(target===senderNum) return reply('❌ مينفعش تطرد نفسك 😂'); if(!isDev(senderNum)&&await isAdmin(sock, from, target)) return reply('❌ مينفعش تطرد أدمن زيك! المطور بس اللي يقدر 👑'); await sock.groupParticipantsUpdate(from,[target],'remove'); return reply(`✅ تم طرد @${target.split('@')[0]} 👋`, { mentions: [target] }); }
+        if(cmdRaw==='كتم'){ const target=getMentions(m)[0]; if(!target) return reply('🔇 .كتم @الشخص'); if(isDev(target)) return reply('❌ مينفعش تكتم المطور 👑'); getUser(target).muted=true; saveUsers(); return reply(`🔇 تم كتم @${target.split('@')[0]}`, { mentions: [target] }); }
+        if(cmdRaw==='فك كتم'||cmdRaw==='فك'){ const target=getMentions(m)[0]; if(!target) return reply('🔊 .فك كتم @الشخص'); getUser(target).muted=false; saveUsers(); return reply(`🔊 تم فك كتم @${target.split('@')[0]}`, { mentions: [target] }); }
+        if(cmdRaw==='منشن الكل'){ const meta=await sock.groupMetadata(from); const members=meta.participants.map(p=>p.id); for(let i=0;i<members.length;i+=10){ const chunk=members.slice(i,i+10); await sock.sendMessage(from, { text: `📢 ${chunk.map(id=>`@${id.split('@')[0]}`).join(' ')}`, mentions: chunk }, { quoted: m }); await new Promise(r=>setTimeout(r,800)); } return; }
+        if(cmdRaw==='منشن مخفي'){ if(!argText) return reply('👻 .منشن مخفي + رسالتك'); const meta=await sock.groupMetadata(from); return sock.sendMessage(from, { text: `👻 *رسالة* 👻\n\n${argText}`, mentions: meta.participants.map(p=>p.id) }, { quoted: m }); }
+        if(cmdRaw==='منشن المشرفين'){ const meta=await sock.groupMetadata(from); const admins=meta.participants.filter(p=>p.admin==='admin'||p.admin==='superadmin'); let t=`👮 *منشن المشرفين* 👮\n\n`; admins.forEach((p,i)=> t+=`${i+1}. @${p.id.split('@')[0]} ${p.admin==='superadmin'?'(المالك 👑)':''}\n`); return sock.sendMessage(from, { text: t+`\n${argText||'يا مشرفين تعالوا 👑'}`, mentions: admins.map(p=>p.id) }, { quoted: m }); }
+        if(cmdRaw==='مشرفي'){ const meta=await sock.groupMetadata(from); const admins=meta.participants.filter(p=>p.admin==='admin'||p.admin==='superadmin'); let t=`👮 *مشرفين الجروب* 👮\n\n👥 العدد: ${admins.length} مشرف\n\n`; admins.forEach((p,i)=> t+=`${i+1}. @${p.id.split('@')[0]} ${p.admin==='superadmin'?'(المالك 👑)':'(أدمن)'}\n`); return reply(t, { mentions: admins.map(p=>p.id) }); }
+        if(cmdRaw==='مالك'){ const meta=await sock.groupMetadata(from); const creator=meta.participants.find(p=>p.admin==='superadmin'); if(!creator) return reply('❌ مش عارف اجيب المالك'); return reply(`👑 *مالك الجروب* 👑\n\n@${creator.id.split('@')[0]} هو اللي عمل الجروب ده 🔥`, { mentions: [creator.id] }); }
+        if(cmdRaw==='جروب'){ const meta=await sock.groupMetadata(from); const admins=meta.participants.filter(p=>p.admin==='admin'||p.admin==='superadmin'); const creator=meta.participants.find(p=>p.admin==='superadmin'); return reply(`📋 *معلومات الجروب* 📋\n\n🏷️ الاسم: ${meta.subject}\n👥 الأعضاء: ${meta.participants.length} واحد\n👮 المشرفين: ${admins.length}\n👑 المالك: @${creator?.id.split('@')[0]||'غير معروف'}\n📝 الوصف: ${meta.desc||'مفيش وصف'}\n\n👑 MOODY - BOT`, { mentions: creator?[creator.id]:[] }); }
+        if(cmdRaw==='عدد'){ const meta=await sock.groupMetadata(from); const admins=meta.participants.filter(p=>p.admin==='admin'||p.admin==='superadmin'); return reply(`👥 *عدد الجروب* 👥\n\nالجروب فيه: ${meta.participants.length} واحد\n👮 مشرفين: ${admins.length}`); }
+        if(cmdRaw==='وصف'){ const meta=await sock.groupMetadata(from); return reply(`📝 *وصف الجروب* 📝\n\n${meta.desc||'مفيش وصف للجروب'}`); }
+        if(cmdRaw==='قوانين') return reply(`📜 *قوانين الجروب* 📜\n\n1. ممنوع الشتايم ❌\n2. ممنوع لينكات جروبات تانية ❌\n3. ممنوع سبام ❌\n4. احترم الكل ❤️\n5. الأدمن كلامه يمشي 👮\n6. اللي يخالف هيتكتم أو يتطرد 🔇\n\n👑 MOODY - BOT`);
+        if(cmdRaw==='طلبات الانضمام'){ const reqs=await sock.groupRequestParticipantsList(from); if(!reqs||reqs.length===0) return reply('📩 مفيش طلبات معلقة'); let t=`📩 *طلبات الانضمام* 📩\n\n👥 عندك ${reqs.length} طلب\n\n`; reqs.forEach((r,i)=> t+=`${i+1}. @${r.jid.split('@')[0]}\n`); return reply(t+`\n✅ .قبول الكل\n❌ .رفض الكل`, { mentions: reqs.map(r=>r.jid) }); }
+        if(cmdRaw==='قبول الكل'){ const reqs=await sock.groupRequestParticipantsList(from); if(!reqs||reqs.length===0) return reply('✅ مفيش طلبات'); for(const r of reqs){ try{ await sock.groupRequestParticipantsUpdate(from,[r.jid],'approve'); await new Promise(r=>setTimeout(r,500)); }catch{} } return reply(`✅ *تم قبول الكل!* 🎉\nقبلت ${reqs.length} واحد`); }
+        if(cmdRaw==='رفض الكل'){ const reqs=await sock.groupRequestParticipantsList(from); if(!reqs||reqs.length===0) return reply('✅ مفيش طلبات'); for(const r of reqs){ try{ await sock.groupRequestParticipantsUpdate(from,[r.jid],'reject'); await new Promise(r=>setTimeout(r,500)); }catch{} } return reply(`❌ *تم رفض الكل!*\nرفضت ${reqs.length} واحد`); }
+        if(cmdRaw==='قبول'){ const target=getMentions(m)[0]; if(!target) return reply('.قبول @حد'); await sock.groupRequestParticipantsUpdate(from,[target],'approve'); return reply(`✅ قبلت @${target.split('@')[0]} 🎉`, { mentions: [target] }); }
+        if(cmdRaw==='رفض'){ const target=getMentions(m)[0]; if(!target) return reply('.رفض @حد'); await sock.groupRequestParticipantsUpdate(from,[target],'reject'); return reply(`❌ رفضت @${target.split('@')[0]}`, { mentions: [target] }); }
+        if(cmdRaw==='حذف'){ const quoted=m.message.extendedTextMessage?.contextInfo?.stanzaId; if(!quoted) return reply('🗑️ رد على الرسالة اللي عايز تمسحها بـ .حذف'); const qMsg=m.message.extendedTextMessage.contextInfo; await sock.sendMessage(from, { delete: { remoteJid: from, fromMe: false, id: quoted, participant: qMsg.participant } }); return reply('✅ تم حذف الرسالة 🗑️'); }
+        if(cmdRaw==='تثبيت') return reply('📌 تم تثبيت الرسالة!');
+        if(cmdRaw==='لينك'){ const code=await sock.groupInviteCode(from); return reply(`🔗 لينك الجروب:\nhttps://chat.whatsapp.com/${code}`); }
+      }catch(e){ return reply('❌ حصل مشكلة! اتأكد ان البوت أدمن 👑'); }
+    }
+    if(['م ل','حذف مطور','المطورين'].includes(cmdRaw)){
+      if(!isDev(senderNum)) return reply('❌ الأمر ده للمطورين بس 👑🔒');
+      if(cmdRaw==='م ل'){ const mentioned=getMentions(m)[0]; let target=mentioned; if(!target&&argText){ let num=cleanNum(argText); if(num.length>=10) target=num+'@s.whatsapp.net'; } if(!target) return reply('👑 .م ل @الشخص\nاو\n.م ل 012xxxxxxxx'); if(isDev(target)) return reply(`⚠️ @${target.split('@')[0]} مطور أصلا 👑`, { mentions: [target] }); DEVS.push(target); saveDevs(); return reply(`👑 *تم رفع مطور جديد!* 👑🔥\n\n✅ @${target.split('@')[0]} بقى مطور`, { mentions: [target] }); }
+      if(cmdRaw==='حذف مطور'){ const mentioned=getMentions(m)[0]; let target=mentioned; if(!target&&argText){ let num=cleanNum(argText); if(num.length>=10) target=num+'@s.whatsapp.net'; } if(!target) return reply('.حذف مطور @الشخص'); if(target===DEV_NUMBER) return reply('❌ مينفعش تحذف المطور الأساسي 👑'); if(!isDev(target)) return reply('❌ ده مش مطور أصلا'); DEVS=DEVS.filter(d=>d!==target); saveDevs(); return reply(`✅ تم حذف @${target.split('@')[0]} من المطورين`, { mentions: [target] }); }
+      if(cmdRaw==='المطورين'){ let t=`👑 *قايمة المطورين* 👑\n\n`; DEVS.forEach((d,i)=>{ t+=`${i+1}. @${d.split('@')[0]} ${d===DEV_NUMBER?'(المطور الأساسي 👑)':''}\n`; }); if(isGroup){ try{ await sock.sendMessage(senderNum, { text: t, mentions: DEVS }); return reply('👑 بعتلك قايمة المطورين في الخاص 🔒'); }catch{ return reply(t, { mentions: DEVS }); } } return reply(t, { mentions: DEVS }); }
+    }
+    if(['بث','احصائيات','ايقاف','تشغيل','عام','خاص','منع الخاص','فتح الخاص','الوضع','وضع عام','وضع خاص','منع الشتايم','فتح الشتايم','منع المكالمات','فتح المكالمات','اعادة','تصفير','نسخة','قايمة الحظر','قايمة المكتومين','اعلان','رسالة','مسح الجلسات'].includes(cmdRaw)){
+      if(!isDev(senderNum)) return reply('❌ أوامر المطور للمطورين بس 👑🔒');
+      if(cmdRaw==='بث'){ if(!argText) return reply('.بث + رسالة'); const groups=await sock.groupFetchAllParticipating(); let c=0; for(const gid of Object.keys(groups)){ try{ await sock.sendMessage(gid,{text:`📢 *رسالة من المطور 👑*\n\n${argText}`}); c++; await new Promise(r=>setTimeout(r,1000)); }catch{} } return reply(`✅ بعت لـ ${c} جروب`); }
+      if(cmdRaw==='اعلان'){ if(!argText) return reply('.اعلان + رسالتك'); const groups=await sock.groupFetchAllParticipating(); let c=0; for(const gid of Object.keys(groups)){ try{ await sock.sendMessage(gid,{text:`📢 *إعلان مهم من المطور 👑*\n\n${argText}\n\n👑 MOODY - BOT - 01287510085`}); c++; await new Promise(r=>setTimeout(r,800)); }catch{} } return reply(`✅ بعت الإعلان لـ ${c} جروب 📢`); }
+      if(cmdRaw==='رسالة'){ const mentioned=getMentions(m)[0]; if(!mentioned) return reply('.رسالة @حد + رسالتك'); const msg=argText.replace(/@\S+/,'').trim(); if(!msg) return reply('.رسالة @حد + رسالتك'); try{ await sock.sendMessage(mentioned,{text:`📩 *رسالة من المطور 👑*\n\n${msg}\n\n👑 مودي - 01287510085`}); return reply(`✅ بعت الرسالة لـ @${mentioned.split('@')[0]}`, { mentions: [mentioned] 
